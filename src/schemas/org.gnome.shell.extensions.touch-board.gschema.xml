@@ -122,5 +122,52 @@
       <summary>Click volume</summary>
       <description>Loudness of the key click as a percent of full scale.</description>
     </key>
+    <key name="touchpad-enabled" type="b">
+      <default>false</default>
+      <summary>Enable touchpad</summary>
+      <description>Show a touchpad under the current keyboard. When false, the keyboard keeps its previous behaviour.</description>
+    </key>
+    <key name="desktop-deck-enabled" type="b">
+      <default>false</default>
+      <summary>Enable Desktop Deck</summary>
+      <description>Allow a manual full-screen deck. Turning this on does not enter full screen.</description>
+    </key>
+    <key name="touchpad-sensitivity" type="d">
+      <default>1.0</default>
+      <range min="0.5" max="2.0"/>
+      <summary>Touchpad sensitivity</summary>
+      <description>Scale applied to pointer movement. The Height setting still sizes only the key block.</description>
+    </key>
+    <key name="desktop-deck-monitor" type="i">
+      <default>-1</default>
+      <range min="-1" max="32"/>
+      <summary>Desktop Deck monitor</summary>
+      <description>Monitor index for a manual full-screen deck, or -1 to use the monitor that currently shows the keyboard. Connecting a display does not enter the deck.</description>
+    </key>
+    <key name="desktop-deck-request" type="s">
+      <default>''</default>
+      <summary>Desktop Deck request</summary>
+      <description>One-shot command, serial:start or serial:exit. The shell ignores a serial it has already seen, including the value present at startup. This is not an autostart flag.</description>
+    </key>
+    <key name="desktop-deck-ack" type="s">
+      <default>''</default>
+      <summary>Desktop Deck acknowledgement</summary>
+      <description>serial:ok, serial:rejected, or serial:failed. Written by the running extension.</description>
+    </key>
+    <key name="desktop-deck-runtime" type="s">
+      <default>'inactive'</default>
+      <summary>Desktop Deck runtime</summary>
+      <description>inactive, active, or failed. Reset to inactive when the extension starts. A stored active value is not an autostart command.</description>
+    </key>
+    <key name="desktop-deck-message" type="s">
+      <default>''</default>
+      <summary>Desktop Deck status</summary>
+      <description>Short status for Preferences. Empty when there is nothing to report.</description>
+    </key>
+    <key name="desktop-deck-session" type="u">
+      <default>0</default>
+      <summary>Desktop Deck session</summary>
+      <description>Non-zero while the extension is enabled. A clean disable writes zero.</description>
+    </key>
   </schema>
 </schemalist>

@@ -9,6 +9,8 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 import {Key, Default, Look, Case, Corner, Layout, Mode, Click, Slots, Functions} from './lib/settings.js';
 import {hex} from './lib/palette.js';
+import {DeckKey, Op, Runtime} from './lib/deck/keys.js';
+import {formatRequest, nextRequestSerial} from './lib/deck/request.js';
 
 const Label = Object.freeze({
     PAGE: 'Touch Board',
@@ -111,7 +113,35 @@ const Signal = Object.freeze({
     CLICKED: 'clicked',
 });
 
+const DeckLabel = Object.freeze({
+    GROUP: 'Touchpad / Desktop Deck',
+    GROUP_HINT: 'Height still sizes only the key block. The touchpad is added below it and is included in window lift. Full layout with Split keeps the upstream Standard key set. Desktop Deck starts only from the button below.',
+    TOUCHPAD: 'Enable touchpad',
+    TOUCHPAD_HINT: 'Add a touchpad under the current layout',
+    DECK: 'Enable Desktop Deck',
+    DECK_HINT: 'Allow a manual full-screen deck. This does not enter it',
+    SENSITIVITY: 'Touchpad sensitivity',
+    SENSITIVITY_HINT: 'Scales pointer movement, from 0.5 to 2.0',
+    MONITOR: 'Desktop Deck monitor',
+    MONITOR_HINT: 'Does not follow a newly connected display',
+    KEYBOARD_MONITOR: 'Keyboard monitor',
+    STATUS: 'Desktop Deck',
+    START: 'Start',
+    EXIT: 'Exit',
+    NEED_TOUCHPAD: 'Enable the touchpad first',
+    NEED_DECK: 'Enable Desktop Deck first',
+    NOT_RUNNING: 'Touch Board is not running',
+    NO_REPLY: 'Touch Board did not respond. Enable the extension and log in again.',
+    NEED_TOUCHPAD_HINT: 'Enable the touchpad before starting',
+    NEED_DECK_HINT: 'Turn on Enable Desktop Deck before starting',
+    SESSION_HINT: 'Enable the Touch Board extension, then log in again if this stays idle',
+});
+
+const Wait = Object.freeze({ACK_MS: 1500});
+
 export default class TouchBoardPreferences extends ExtensionPreferences {
+    _ackSource = 0;
+
     async fillPreferencesWindow(window) {
         const settings = this.getSettings();
         const ids = [];
@@ -119,11 +149,18 @@ export default class TouchBoardPreferences extends ExtensionPreferences {
             ids.push(settings.connect(`${Signal.CHANGED}${key}`, sync));
             sync();
         };
-        window.connect(Signal.CLOSE, () => ids.forEach(id => settings.disconnect(id)));
+        window.connect(Signal.CLOSE, () => {
+            ids.forEach(id => settings.disconnect(id));
+            if (this._ackSource) {
+                GLib.source_remove(this._ackSource);
+                this._ackSource = 0;
+            }
+        });
 
         const page = new Adw.PreferencesPage({title: Label.PAGE, icon_name: Icon.PAGE});
         page.add(this._appearance(settings, watch));
         page.add(this._behaviour(settings, watch));
+        page.add(this._deck(settings, watch, window));
         page.add(this._sound(settings, watch));
         page.add(this._functionRow(settings, watch));
         window.add(page);
@@ -320,5 +357,135 @@ export default class TouchBoardPreferences extends ExtensionPreferences {
         }));
 
         return group;
+    }
+
+    _deck(settings, watch, window) {
+        const group = new Adw.PreferencesGroup({
+            title: DeckLabel.GROUP,
+            description: DeckLabel.GROUP_HINT,
+        });
+        group.add(this._switch(settings, DeckKey.TOUCHPAD, DeckLabel.TOUCHPAD, DeckLabel.TOUCHPAD_HINT));
+        group.add(this._switch(settings, DeckKey.DECK, DeckLabel.DECK, DeckLabel.DECK_HINT));
+        group.add(this._sensitivity(settings));
+        group.add(this._monitors(settings, watch));
+        group.add(this._deckActions(settings, watch, window));
+        return group;
+    }
+
+    _sensitivity(settings) {
+        const key = DeckKey.SENSITIVITY;
+        const [, [lower, upper]] = settings.settings_schema.get_key(key).get_range().recursiveUnpack();
+        const row = new Adw.SpinRow({
+            title: DeckLabel.SENSITIVITY,
+            subtitle: DeckLabel.SENSITIVITY_HINT,
+            digits: 1,
+            adjustment: new Gtk.Adjustment({
+                lower,
+                upper,
+                step_increment: 0.1,
+                page_increment: 0.5,
+            }),
+        });
+        settings.bind(key, row, Property.VALUE, Gio.SettingsBindFlags.DEFAULT);
+        settings.bind(DeckKey.TOUCHPAD, row, Property.SENSITIVE, Gio.SettingsBindFlags.GET);
+        return row;
+    }
+
+    _monitors(settings, watch) {
+        const labels = [DeckLabel.KEYBOARD_MONITOR];
+        const display = Gdk.Display.get_default();
+        const monitors = display?.get_monitors() ?? null;
+        const count = monitors ? monitors.get_n_items() : 0;
+        for (let index = 0; index < count; index++)
+            labels.push(this._monitorLabel(monitors.get_item(index), index));
+        const row = new Adw.ComboRow({
+            title: DeckLabel.MONITOR,
+            subtitle: DeckLabel.MONITOR_HINT,
+            model: Gtk.StringList.new(labels),
+        });
+        watch(DeckKey.MONITOR, () => {
+            const stored = settings.get_int(DeckKey.MONITOR);
+            const selected = stored < 0 ? 0 : stored + 1;
+            row.set_selected(selected < labels.length ? selected : 0);
+        });
+        row.connect(Signal.SELECTED, () => {
+            const selected = row.get_selected();
+            const index = selected <= 0 ? -1 : selected - 1;
+            if (settings.get_int(DeckKey.MONITOR) !== index)
+                settings.set_int(DeckKey.MONITOR, index);
+        });
+        return row;
+    }
+
+    _monitorLabel(monitor, index) {
+        const geometry = monitor.get_geometry();
+        let name = `Monitor ${index}`;
+        if (typeof monitor.get_connector === 'function' && monitor.get_connector())
+            name = monitor.get_connector();
+        const model = typeof monitor.get_model === 'function' ? monitor.get_model() : '';
+        const detail = model ? `${name} ${model}` : name;
+        return `${index}: ${detail} ${geometry.width}×${geometry.height}`;
+    }
+
+    _deckActions(settings, watch, window) {
+        const row = new Adw.ActionRow({title: DeckLabel.STATUS, subtitle: Runtime.INACTIVE});
+        const start = new Gtk.Button({label: DeckLabel.START, valign: Gtk.Align.CENTER});
+        const exit = new Gtk.Button({label: DeckLabel.EXIT, valign: Gtk.Align.CENTER});
+        row.add_suffix(start);
+        row.add_suffix(exit);
+        const refresh = () => {
+            const touchpad = settings.get_boolean(DeckKey.TOUCHPAD);
+            const enabled = settings.get_boolean(DeckKey.DECK);
+            const runtime = settings.get_string(DeckKey.RUNTIME);
+            const message = settings.get_string(DeckKey.MESSAGE);
+            const session = settings.get_uint(DeckKey.SESSION);
+            start.sensitive = touchpad && enabled;
+            const state = runtime === Runtime.ACTIVE ? 'On screen' : runtime === Runtime.FAILED ? 'Failed' : 'Inactive';
+            let hint = message;
+            if (!touchpad)
+                hint = DeckLabel.NEED_TOUCHPAD_HINT;
+            else if (!enabled)
+                hint = DeckLabel.NEED_DECK_HINT;
+            else if (session === 0)
+                hint = DeckLabel.SESSION_HINT;
+            row.subtitle = hint ? `${state}. ${hint}` : state;
+        };
+        for (const key of [DeckKey.TOUCHPAD, DeckKey.DECK, DeckKey.RUNTIME, DeckKey.MESSAGE, DeckKey.SESSION])
+            watch(key, refresh);
+        const send = op => {
+            if (settings.get_uint(DeckKey.SESSION) === 0) {
+                window.add_toast(new Adw.Toast({title: DeckLabel.NOT_RUNNING, timeout: 3}));
+                return;
+            }
+            if (op === Op.START && !settings.get_boolean(DeckKey.TOUCHPAD)) {
+                window.add_toast(new Adw.Toast({title: DeckLabel.NEED_TOUCHPAD, timeout: 3}));
+                return;
+            }
+            if (op === Op.START && !settings.get_boolean(DeckKey.DECK)) {
+                window.add_toast(new Adw.Toast({title: DeckLabel.NEED_DECK, timeout: 3}));
+                return;
+            }
+            const serial = nextRequestSerial(
+                settings.get_string(DeckKey.REQUEST),
+                settings.get_string(DeckKey.ACK));
+            settings.set_string(DeckKey.REQUEST, formatRequest(serial, op));
+            this._awaitAck(settings, window, serial);
+        };
+        start.connect(Signal.CLICKED, () => send(Op.START));
+        exit.connect(Signal.CLICKED, () => send(Op.EXIT));
+        return row;
+    }
+
+    _awaitAck(settings, window, serial) {
+        if (this._ackSource)
+            GLib.source_remove(this._ackSource);
+        this._ackSource = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Wait.ACK_MS, () => {
+            this._ackSource = 0;
+            const ack = settings.get_string(DeckKey.ACK);
+            if (!ack.startsWith(`${serial}:`)) {
+                window.add_toast(new Adw.Toast({title: DeckLabel.NO_REPLY, timeout: 4}));
+            }
+            return GLib.SOURCE_REMOVE;
+        });
     }
 }

@@ -262,8 +262,23 @@ class Keyboard extends St.BoxLayout {
             this._applyFace(face, this._fnLayer.active());
     }
 
-    _inner(span) {
+    _monitorSize() {
+        const bounds = this._deckBounds;
+        if (bounds?.width && bounds?.height)
+            return {width: bounds.width, height: bounds.height};
         const monitor = Main.layoutManager.keyboardMonitor;
+        if (!monitor)
+            return null;
+        return {width: monitor.width, height: monitor.height};
+    }
+
+    setDeckBounds(bounds) {
+        this._deckBounds = bounds;
+        this._fit();
+    }
+
+    _inner(span) {
+        const monitor = this._monitorSize();
         if (!monitor)
             return 0;
         return innerWidth({
@@ -298,13 +313,19 @@ class Keyboard extends St.BoxLayout {
     }
 
     _fit() {
-        const monitor = Main.layoutManager.keyboardMonitor;
+        const monitor = this._monitorSize();
         if (!monitor)
             return;
+        let percent = this._settings.get_int(Key.HEIGHT);
+        if (this._deckBounds?.maxHeight > 0) {
+            const shorter = Math.min(monitor.width, monitor.height);
+            const cap = Math.max(1, Math.min(100, Math.floor(this._deckBounds.maxHeight / shorter * 100)));
+            percent = Math.min(percent, cap);
+        }
         const {fontSize, tight} = solveFontSize({
             monitorWidth: monitor.width,
             monitorHeight: monitor.height,
-            percent: this._settings.get_int(Key.HEIGHT),
+            percent,
             rows: this._rows.length,
             total: this._total,
             widest: this._widest,

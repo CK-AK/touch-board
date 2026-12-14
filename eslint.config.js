@@ -32,11 +32,14 @@ export default [
         },
     },
     {
-        files: ['scripts/**/*.mjs'],
+        files: ['scripts/**/*.mjs', 'tests/deck-ui/**/*.js'],
         languageOptions: {
             ecmaVersion: 2024,
             sourceType: 'module',
             globals: {process: 'readonly', console: 'readonly'},
+        },
+        rules: {
+            'no-unused-vars': ['error', {argsIgnorePattern: '^_'}],
         },
     },
 ];

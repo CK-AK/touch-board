@@ -1,6 +1,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Clutter from 'gi://Clutter';
+import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {KeyboardManager} from 'resource:///org/gnome/shell/ui/keyboard.js';
 import {InjectionManager} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -82,6 +83,10 @@ export class Bridge {
     _focusWindowStartY = null;
     _easing = new Set();
     _caret = null;
+    _stack = null;
+    _touchpad = null;
+    _stackHeightId = 0;
+    _deckClaimed = false;
 
     constructor(settings) {
         this._settings = settings;
@@ -122,7 +127,7 @@ export class Bridge {
         this._direct = last !== null && direct(last);
 
         this._track(this._box, Signal.ADDED, (_box, actor) => {
-            if (actor !== this._keyboard)
+            if (actor !== this._keyboard && actor !== this._stack)
                 this._resync();
         });
 
@@ -277,6 +282,8 @@ export class Bridge {
     }
 
     _onMonitorsChanged() {
+        if (this._deckClaimed)
+            return;
         this._keyboard.refit();
         if (this._lifted()) {
             this._positionKeyboard();
@@ -285,6 +292,12 @@ export class Bridge {
     }
 
     _show(state) {
+        if (this._deckClaimed) {
+            if (this._state !== State.PINNED)
+                this._state = state;
+            this._armed = false;
+            return;
+        }
         if (this._state !== State.PINNED)
             this._state = state;
         this._armed = false;
@@ -301,6 +314,13 @@ export class Bridge {
     }
 
     _hide() {
+        if (this._deckClaimed) {
+            this._state = State.HIDDEN;
+            this._setFocusWindow(null);
+            this._caret = null;
+            this._keyboard.reset();
+            return;
+        }
         this._state = State.HIDDEN;
         this._setFocusWindow(null);
         this._caret = null;
@@ -325,7 +345,7 @@ export class Bridge {
     }
 
     _evaluate() {
-        if (!this._lifted()) {
+        if (!this._lifted() || this._deckClaimed) {
             this._setFocusWindow(null);
             return;
         }
@@ -336,7 +356,7 @@ export class Bridge {
             this._setFocusWindow(null);
             return;
         }
-        const height = this._keyboard.height;
+        const height = this._occupiedHeight();
         if (height <= 0)
             return;
         const top = monitor.y + monitor.height - height;
@@ -377,7 +397,7 @@ export class Bridge {
         if (!actor)
             return;
         const finalY = show
-            ? this._focusWindowStartY - this._keyboard.height
+            ? this._focusWindowStartY - this._occupiedHeight()
             : this._focusWindowStartY;
         let unmanaged = false;
         const unmanagedId = window.connect(Signal.UNMANAGED, () => {
@@ -450,9 +470,138 @@ export class Bridge {
     }
 
     _positionKeyboard() {
-        const h = this._keyboard.height;
-        if (h > 0)
-            this._keyboard.translation_y = -h;
+        if (this._deckClaimed)
+            return;
+        if (this._stack) {
+            this._keyboard.translation_y = 0;
+            const height = this._stack.height;
+            if (height > 0)
+                this._stack.translation_y = -height;
+            return;
+        }
+        const height = this._keyboard.height;
+        if (height > 0)
+            this._keyboard.translation_y = -height;
+    }
+
+    _occupiedHeight() {
+        if (this._deckClaimed)
+            return 0;
+        if (this._stack)
+            return this._stack.height;
+        return this._keyboard.height;
+    }
+
+    get panel() {
+        return this._panel;
+    }
+
+    get keyboard() {
+        return this._keyboard;
+    }
+
+    get deckClaimed() {
+        return this._deckClaimed;
+    }
+
+    setTouchpad(actor) {
+        if (this._deckClaimed)
+            return;
+        if (!actor) {
+            this._clearTouchpad();
+            return;
+        }
+        this._ensureStack();
+        if (this._touchpad && this._touchpad !== actor && this._touchpad.get_parent() === this._stack)
+            this._stack.remove_child(this._touchpad);
+        this._touchpad = actor;
+        if (actor.get_parent() !== this._stack)
+            this._stack.add_child(actor);
+        this._positionKeyboard();
+    }
+
+    claimForDeck() {
+        this._deckClaimed = true;
+        this._restoreLift();
+        const keyboard = this._keyboard;
+        const parent = keyboard.get_parent();
+        if (parent)
+            parent.remove_child(keyboard);
+        keyboard.translation_y = 0;
+        if (this._touchpad?.get_parent())
+            this._touchpad.get_parent().remove_child(this._touchpad);
+        if (this._stack)
+            this._stack.translation_y = 0;
+        this._box.hide();
+        return {keyboard};
+    }
+
+    releaseFromDeck() {
+        this._deckClaimed = false;
+        if (!this._keyboard)
+            return;
+        this._keyboard.setDeckBounds(null);
+        const parent = this._keyboard.get_parent();
+        if (parent)
+            parent.remove_child(this._keyboard);
+        this._keyboard.translation_y = 0;
+        if (this._stack) {
+            if (this._stack.get_parent() !== this._box)
+                this._box.add_child(this._stack);
+            this._stack.insert_child_at_index(this._keyboard, 0);
+        } else if (this._keyboard.get_parent() !== this._box) {
+            this._box.add_child(this._keyboard);
+        }
+        if (this._state === State.HIDDEN) {
+            this._keyboard.hide();
+            this._box.hide();
+            return;
+        }
+        this._box.show();
+        this._keyboard.show();
+        this._positionKeyboard();
+        this._evaluate();
+    }
+
+    _ensureStack() {
+        if (this._stack)
+            return;
+        this._stack = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            reactive: false,
+        });
+        if (this._keyboard.get_parent() === this._box)
+            this._box.remove_child(this._keyboard);
+        this._keyboard.translation_y = 0;
+        this._stack.add_child(this._keyboard);
+        this._box.add_child(this._stack);
+        this._stackHeightId = this._stack.connect(Signal.HEIGHT, () => this._positionKeyboard());
+    }
+
+    _disconnectStack() {
+        if (!this._stack || !this._stackHeightId)
+            return;
+        this._stack.disconnect(this._stackHeightId);
+        this._stackHeightId = 0;
+    }
+
+    _clearTouchpad() {
+        if (this._stack && this._touchpad?.get_parent() === this._stack)
+            this._stack.remove_child(this._touchpad);
+        this._touchpad = null;
+        if (!this._stack || this._deckClaimed)
+            return;
+        if (this._keyboard.get_parent() === this._stack)
+            this._stack.remove_child(this._keyboard);
+        this._disconnectStack();
+        if (this._stack.get_parent() === this._box)
+            this._box.remove_child(this._stack);
+        this._stack.destroy();
+        this._stack = null;
+        if (this._keyboard.get_parent() !== this._box)
+            this._box.add_child(this._keyboard);
+        this._positionKeyboard();
     }
 
     deactivate() {
@@ -472,8 +621,13 @@ export class Bridge {
         this._connections = [];
         this._restoreLift();
 
+        if (this._deckClaimed)
+            this.releaseFromDeck();
+        this.setTouchpad(null);
         this._keyboard.release();
-        this._box.remove_child(this._keyboard);
+        const parent = this._keyboard.get_parent();
+        if (parent)
+            parent.remove_child(this._keyboard);
         this._keyboard.destroy();
         this._keyboard = null;
         this._injections.clear();

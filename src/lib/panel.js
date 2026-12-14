@@ -14,7 +14,12 @@ class Panel extends PanelMenu.Button {
         super._init(0.0, Role.NAME, true);
         this.can_focus = false;
         this._toggle = toggle;
+        this._secondary = null;
         this.add_child(new St.Icon({icon_name: Icon.NAME, style_class: Style.ICON}));
+    }
+
+    setSecondaryAction(callback) {
+        this._secondary = callback;
     }
 
     vfunc_event(event) {
@@ -22,6 +27,11 @@ class Panel extends PanelMenu.Button {
         if ((type === Clutter.EventType.BUTTON_PRESS && event.get_button() === Clutter.BUTTON_PRIMARY) ||
             type === Clutter.EventType.TOUCH_BEGIN) {
             this._toggle();
+            return Clutter.EVENT_STOP;
+        }
+        if (type === Clutter.EventType.BUTTON_PRESS &&
+            event.get_button() === Clutter.BUTTON_SECONDARY && this._secondary) {
+            this._secondary();
             return Clutter.EVENT_STOP;
         }
         return Clutter.EVENT_PROPAGATE;

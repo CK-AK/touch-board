@@ -9,7 +9,7 @@ SOURCE := src
 DEST := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 DIST := dist
 
-.PHONY: lint install uninstall enable pack clean
+.PHONY: lint install uninstall enable pack clean test-ui
 
 lint:
 	npm run lint
@@ -36,3 +36,6 @@ pack:
 
 clean:
 	rm -rf "$(DIST)"
+
+test-ui:
+	node --test tests/deck-ui/*.test.js

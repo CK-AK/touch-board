@@ -282,3 +282,77 @@
 .touch-board-classic .touch-board-key:latched:pressed {
     padding: 1px;
 }
+
+.touch-board-deck {
+    background-color: rgba(29, 29, 32, 0.96);
+}
+
+.touch-board-light.touch-board-deck {
+    background-color: rgba(226, 226, 229, 0.97);
+}
+
+.touch-board-classic.touch-board-deck {
+    background-color: rgba(14, 14, 16, 0.98);
+}
+
+.touch-board-deck-bar {
+    padding: 6px 12px;
+}
+
+.touch-board-deck-title,
+.touch-board-deck-exit,
+.touch-board-touchpad-zone {
+    color: #f5f5f7;
+    font-weight: 600;
+}
+
+.touch-board-light .touch-board-deck-title,
+.touch-board-light .touch-board-deck-exit,
+.touch-board-light .touch-board-touchpad-zone {
+    color: #222226;
+}
+
+.touch-board-deck-exit,
+.touch-board-touchpad-zone {
+    padding: 4px 12px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.14);
+}
+
+.touch-board-light .touch-board-deck-exit,
+.touch-board-light .touch-board-touchpad-zone {
+    background-color: rgba(255, 255, 255, 0.72);
+}
+
+.touch-board-deck-palm {
+    background-color: transparent;
+}
+
+.touch-board-touchpad {
+    padding: 8px 12px 10px;
+    background-color: #1d1d20;
+    border-radius: 0 0 16px 16px;
+}
+
+.touch-board-light.touch-board-touchpad {
+    background-color: #e2e2e5;
+}
+
+.touch-board-classic.touch-board-touchpad {
+    background-color: #0e0e10;
+}
+
+.touch-board-touchpad-surface {
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 18px;
+}
+
+.touch-board-light .touch-board-touchpad-surface {
+    background-color: rgba(255, 255, 255, 0.78);
+    border-color: rgba(0, 0, 0, 0.08);
+}
+
+.touch-board-touchpad-zones {
+    padding-right: 8px;
+}
